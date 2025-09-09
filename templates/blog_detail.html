@@ -1,0 +1,221 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block content %}
+<div class="container">
+    <div id="blog-container">
+        <!-- Blog details will be loaded here by JavaScript -->
+    </div>
+    
+    <div class="comments-section">
+        <h2>Comments</h2>
+        <div id="comments-container">
+            <!-- Comments will be loaded here by JavaScript -->
+        </div>
+        
+        <div class="comment-form">
+            <h3>Add a Comment</h3>
+            <form id="comment-create-form">
+                {% csrf_token %}
+                <div class="form-group">
+                    <textarea id="comment_text" name="comment_text" required placeholder="Your comment..."></textarea>
+                </div>
+                <button type="submit">Post Comment</button>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Get blog ID from the URL path
+    const pathParts = window.location.pathname.split('/');
+    const blogId = pathParts[2]; // Assuming URL is like /blogs/123/
+    
+    document.addEventListener('DOMContentLoaded', function() {
+        console.log('Blog detail page loaded, blog ID:', blogId);
+        loadBlog();
+        loadComments();
+        setupEventListeners();
+    });
+
+    function setupEventListeners() {
+        // Form submission for creating a new comment
+        const commentForm = document.getElementById('comment-create-form');
+        if (commentForm) {
+            commentForm.addEventListener('submit', function(e) {
+                e.preventDefault();
+                console.log('Comment form submitted');
+                createComment();
+            });
+        } else {
+            console.error('Comment form not found');
+        }
+    }
+
+    function getCSRFToken() {
+        const cookieValue = document.cookie
+            .split('; ')
+            .find(row => row.startsWith('csrftoken='))
+            ?.split('=')[1];
+        return cookieValue;
+    }
+
+    async function loadBlog() {
+        try {
+            console.log('Loading blog with ID:', blogId);
+            const response = await fetch(`/api/blogposts/${blogId}/`);
+            if (response.ok) {
+                const blog = await response.json();
+                console.log('Blog loaded successfully');
+                renderBlog(blog);
+            } else if (response.status === 403) {
+                console.log('Not authenticated, redirecting to login');
+                window.location.href = '/login/';
+            } else {
+                console.error('Failed to load blog. Status:', response.status);
+                document.getElementById('blog-container').innerHTML = '<p>Error loading blog. Please try again later.</p>';
+            }
+        } catch (error) {
+            console.error('Error loading blog:', error);
+            document.getElementById('blog-container').innerHTML = '<p>Error loading blog. Please check your connection and try again.</p>';
+        }
+    }
+
+    function renderBlog(blog) {
+        const container = document.getElementById('blog-container');
+        
+        const createdDate = new Date(blog.created_at);
+        const formattedDate = createdDate.toLocaleString();
+        
+        container.innerHTML = `
+            <div class="blog-detail">
+                <h1>${escapeHtml(blog.title)}</h1>
+                <div class="blog-meta">
+                    By ${escapeHtml(blog.author.username)} on ${formattedDate}
+                </div>
+                <div class="blog-content">${escapeHtml(blog.content)}</div>
+            </div>
+        `;
+    }
+
+    async function loadComments() {
+        try {
+            console.log('Loading comments for blog ID:', blogId);
+            const response = await fetch(`/api/blogposts/${blogId}/comments/`);
+            if (response.ok) {
+                const comments = await response.json();
+                console.log('Comments loaded successfully:', comments);
+                renderComments(comments);
+            } else if (response.status === 403) {
+                console.log('Not authenticated, redirecting to login');
+                window.location.href = '/login/';
+            } else {
+                console.error('Failed to load comments. Status:', response.status);
+                document.getElementById('comments-container').innerHTML = '<p>Error loading comments. Please try again later.</p>';
+            }
+        } catch (error) {
+            console.error('Error loading comments:', error);
+            document.getElementById('comments-container').innerHTML = '<p>Error loading comments. Please check your connection and try again.</p>';
+        }
+    }
+
+    function renderComments(comments) {
+        const container = document.getElementById('comments-container');
+        container.innerHTML = '';
+        
+        if (!comments || comments.length === 0) {
+            container.innerHTML = '<p>No comments yet. Be the first to comment!</p>';
+            return;
+        }
+        
+        comments.forEach(comment => {
+            const commentElement = createCommentElement(comment);
+            container.appendChild(commentElement);
+        });
+    }
+
+    function createCommentElement(comment) {
+        const commentDiv = document.createElement('div');
+        commentDiv.className = 'comment-item';
+        
+        const createdDate = new Date(comment.created_at);
+        const formattedDate = createdDate.toLocaleString();
+        
+        commentDiv.innerHTML = `
+            <div class="comment-info">
+                <div class="comment-meta">
+                    By ${escapeHtml(comment.author.username)} on ${formattedDate}
+                </div>
+                <div class="comment-text">${escapeHtml(comment.comment_text)}</div>
+            </div>
+        `;
+        
+        return commentDiv;
+    }
+
+    async function createComment() {
+        const form = document.getElementById('comment-create-form');
+        const formData = new FormData(form);
+        const commentText = formData.get('comment_text');
+        
+        if (!commentText || !commentText.trim()) {
+            alert('Please enter a comment before submitting.');
+            return;
+        }
+        
+        const commentData = {
+            comment_text: commentText.trim()
+        };
+        
+        console.log('Submitting comment:', commentData);
+        
+        try {
+            const response = await fetch(`/api/blogposts/${blogId}/comments/`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': getCSRFToken()
+                },
+                body: JSON.stringify(commentData)
+            });
+            
+            console.log('Response status:', response.status);
+            
+            if (response.ok) {
+                console.log('Comment created successfully');
+                form.reset();
+                // Reload comments after a short delay to ensure the server has processed the request
+                setTimeout(() => {
+                    loadComments();
+                }, 300);
+            } else if (response.status === 403) {
+                console.log('Not authenticated, redirecting to login');
+                window.location.href = '/login/';
+            } else {
+                console.error('Failed to create comment. Status:', response.status);
+                try {
+                    const errorData = await response.json();
+                    console.error('Error details:', errorData);
+                    alert('Failed to create comment: ' + JSON.stringify(errorData));
+                } catch (e) {
+                    console.error('Error parsing response:', e);
+                    alert('Failed to create comment. Please try again.');
+                }
+            }
+        } catch (error) {
+            console.error('Error creating comment:', error);
+            alert('Error creating comment. Please check your connection and try again.');
+        }
+    }
+
+    function escapeHtml(unsafe) {
+        if (!unsafe) return '';
+        return unsafe
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#039;");
+    }
+</script>
+{% endblock %}

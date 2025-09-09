@@ -1,0 +1,123 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block content %}
+<div class="container">
+    <h1>Blog Posts</h1>
+    
+    <div id="blogs-container">
+        <p>Loading blogs...</p>
+    </div>
+</div>
+
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        loadBlogs();
+    });
+
+    function getCSRFToken() {
+        const cookieValue = document.cookie
+            .split('; ')
+            .find(row => row.startsWith('csrftoken='))
+            ?.split('=')[1];
+        return cookieValue;
+    }
+
+    async function loadBlogs() {
+        try {
+            console.log('Loading blogs...');
+            const response = await fetch('/api/blogposts/');
+            
+            if (response.ok) {
+                const blogs = await response.json();
+                console.log('Blogs loaded:', blogs);
+                renderBlogs(blogs);
+            } else if (response.status === 403) {
+                console.log('Not authenticated, redirecting to login');
+                window.location.href = '/login/';
+            } else {
+                console.error('Failed to load blogs. Status:', response.status);
+                document.getElementById('blogs-container').innerHTML = '<p>Error loading blogs. Please try again later.</p>';
+            }
+        } catch (error) {
+            console.error('Error loading blogs:', error);
+            document.getElementById('blogs-container').innerHTML = '<p>Error loading blogs. Please check your connection and try again.</p>';
+        }
+    }
+
+    function renderBlogs(blogs) {
+        const container = document.getElementById('blogs-container');
+        
+        if (!blogs || blogs.length === 0) {
+            container.innerHTML = '<p>No blog posts yet. <a href="/blogs/create/">Create your first post!</a></p>';
+            return;
+        }
+        
+        let html = '';
+        blogs.forEach(blog => {
+            html += createBlogElement(blog);
+        });
+        container.innerHTML = html;
+    }
+
+    function createBlogElement(blog) {
+        const createdDate = new Date(blog.created_at);
+        const formattedDate = createdDate.toLocaleString();
+        
+        return `
+            <div class="blog-item">
+                <div class="blog-info">
+                    <h2 class="blog-title">${escapeHtml(blog.title)}</h2>
+                    <div class="blog-meta">
+                        By ${escapeHtml(blog.author.username)} on ${formattedDate} | 
+                        Comments: ${blog.comment_count || 0}
+                    </div>
+                    <div class="blog-content">${escapeHtml(blog.content.substring(0, 200))}...</div>
+                </div>
+                <div class="blog-actions">
+                    <a href="/blogs/${blog.id}/" class="btn-view">View</a>
+                    <a href="/blogs/${blog.id}/edit/" class="btn-edit">Edit</a>
+                    <button class="btn-delete" onclick="deleteBlog(${blog.id})">Delete</button>
+                </div>
+            </div>
+        `;
+    }
+
+    async function deleteBlog(blogId) {
+        if (!confirm('Are you sure you want to delete this blog post?')) {
+            return;
+        }
+        
+        try {
+            const response = await fetch(`/api/blogposts/${blogId}/`, {
+                method: 'DELETE',
+                headers: {
+                    'X-CSRFToken': getCSRFToken()
+                }
+            });
+            
+            if (response.ok) {
+                loadBlogs(); // Reload the blogs list
+            } else if (response.status === 403) {
+                window.location.href = '/login/';
+            } else {
+                console.error('Failed to delete blog');
+                alert('Failed to delete blog. Please try again.');
+            }
+        } catch (error) {
+            console.error('Error deleting blog:', error);
+            alert('Error deleting blog. Please try again.');
+        }
+    }
+
+    function escapeHtml(unsafe) {
+        if (!unsafe) return '';
+        return unsafe
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#039;");
+    }
+</script>
+{% endblock %}
